@@ -1,0 +1,16 @@
+# Build artifacts
+*.o
+*.elf
+kernel8.img
+
+# Temporary files
+*.backup
+*.bak
+*.log
+.DS_Store
+
+# Raspberry Pi firmware
+start4.elf
+fixup4.dat
+*.dtb
+*.dtbo
