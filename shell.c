@@ -14,19 +14,21 @@ static int str_equal(const char *a, const char *b) {
     return *a == *b;
 }
 
-// 64bit整数を10進数として表示
+static int str_prefix(const char *s, const char *prefix) {
+    while (*prefix) {
+        if (*s++ != *prefix++) return 0;
+    }
+    return 1;
+}
+
 static void uart_put_uint64(uint64_t value) {
     char digits[20];
     unsigned int length = 0;
-
     do {
         digits[length++] = '0' + (value % 10);
         value /= 10;
     } while (value > 0);
-
-    while (length > 0) {
-        uart_putc(digits[--length]);
-    }
+    while (length > 0) uart_putc(digits[--length]);
 }
 
 static void execute_command(const char *line) {
@@ -37,30 +39,25 @@ static void execute_command(const char *line) {
         uart_puts("  echo <text>\r\n");
         uart_puts("  clear\r\n");
         uart_puts("  uptime\r\n");
-    }
-    else if (str_equal(line, "version")) {
-        uart_puts("MyOS v0.3\r\n");
-    }
-    else if (str_equal(line, "clear")) {
+        uart_puts("  ticks\r\n");
+    } else if (str_equal(line, "version")) {
+        uart_puts("MyOS v0.4\r\n");
+    } else if (str_equal(line, "clear")) {
         uart_puts("\x1b[2J\x1b[H");
-    }
-    else if (str_equal(line, "uptime")) {
+    } else if (str_equal(line, "uptime")) {
         uart_puts("Uptime: ");
         uart_put_uint64(timer_uptime_seconds());
         uart_puts(" seconds\r\n");
-    }
-    else if (str_equal(line, "echo")) {
+    } else if (str_equal(line, "ticks")) {
+        uart_puts("Timer interrupts: ");
+        uart_put_uint64(timer_irq_count());
         uart_puts("\r\n");
-    }
-    else if (line[0] == 'e' &&
-             line[1] == 'c' &&
-             line[2] == 'h' &&
-             line[3] == 'o' &&
-             line[4] == ' ') {
+    } else if (str_equal(line, "echo")) {
+        uart_puts("\r\n");
+    } else if (str_prefix(line, "echo ")) {
         uart_puts(line + 5);
         uart_puts("\r\n");
-    }
-    else {
+    } else {
         uart_puts("Unknown command: ");
         uart_puts(line);
         uart_puts("\r\n");
@@ -72,43 +69,31 @@ void shell_run(void) {
     unsigned int length = 0;
     int previous_cr = 0;
 
-    uart_puts("Welcome to MyOS v0.3!\r\n\r\n");
+    uart_puts("Welcome to MyOS v0.4!\r\n\r\n");
     uart_puts("myos> ");
 
     while (1) {
         char ch = uart_getc();
-
         if (ch == '\r' || ch == '\n') {
             if (ch == '\n' && previous_cr) {
                 previous_cr = 0;
                 continue;
             }
-
             previous_cr = (ch == '\r');
-
             uart_puts("\r\n");
             input[length] = '\0';
-
-            if (length > 0) {
-                execute_command(input);
-            }
-
+            if (length > 0) execute_command(input);
             length = 0;
             uart_puts("myos> ");
-        }
-        else if (ch == '\b' || ch == 127) {
+        } else if (ch == '\b' || ch == 127) {
             previous_cr = 0;
-
             if (length > 0) {
                 length--;
                 uart_puts("\b \b");
             }
-        }
-        else {
+        } else {
             previous_cr = 0;
-
-            if (ch >= 32 && ch <= 126 &&
-                length < INPUT_SIZE - 1) {
+            if (ch >= 32 && ch <= 126 && length < INPUT_SIZE - 1) {
                 input[length++] = ch;
                 uart_putc(ch);
             }
