@@ -1,4 +1,4 @@
-# MyOS — Raspberry Pi 4 bare-metal kernel (v0.7)
+# MyOS — Raspberry Pi 4 bare-metal kernel (v0.8-dev)
 
 v0.1–v0.5: PL011 UART, command shell, uptime, periodic timer IRQ through GIC-400, and a 64-page / 256 KiB reserved-memory allocator.
 
@@ -14,6 +14,8 @@ v0.6 adds the EL1 stage-1 MMU, using an **identity map** for the **1 GiB Raspber
 The existing v0.5 `memory.c` still allocates from its own explicitly reserved 256 KiB pool; `meminfo` is about that pool only.
 
 v0.7 adds `fbtest`. It requests a 640 × 480, 32-bit framebuffer from the VideoCore firmware through the property mailbox. It validates the returned mode and mapped buffer range, then uses the firmware's pitch and pixel order to draw red, green, and blue bars. The command prints the returned width, height, pitch, and pixel order on UART. A mailbox timeout returns control to the shell.
+
+v0.8-dev adds a white `MYOS` label over the bars. Each character is a 5 × 7 bitmap drawn at 4× scale.
 
 ## Build
 
@@ -45,7 +47,7 @@ myos> uptime
 myos> ticks
 ```
 
-Expect three vertical bars on HDMI, in left-to-right red, green, blue order, and `color bars drawn` on UART. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
+Expect three vertical bars on HDMI in left-to-right red, green, blue order, with white `MYOS` text in the upper left. UART should report `color bars drawn`. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
 
 Expect `MMU: enabled`, `Page allocator self-test: PASS`, unchanged 64-page pool counts, and an increasing `ticks` value.
 

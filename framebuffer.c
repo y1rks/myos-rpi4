@@ -159,6 +159,34 @@ static const char *allocate_framebuffer(void) {
     return 0;
 }
 
+static void draw_myos_label(void) {
+    enum { WIDTH = 5, HEIGHT = 7, SCALE = 4, MARGIN = 16, ADVANCE = 6 };
+    /* One byte per row, with bit 4 at the left edge of each glyph. */
+    static const uint8_t glyphs[][HEIGHT] = {
+        {0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11}, /* M */
+        {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04}, /* Y */
+        {0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}, /* O */
+        {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e}, /* S */
+    };
+    const unsigned glyph_count = sizeof(glyphs) / sizeof(glyphs[0]);
+    const unsigned label_width = ((glyph_count - 1) * ADVANCE + WIDTH) * SCALE;
+    if (framebuffer.width < MARGIN + label_width ||
+        framebuffer.height < MARGIN + HEIGHT * SCALE) return;
+
+    for (unsigned y = 0; y < HEIGHT * SCALE; y++) {
+        volatile uint32_t *row = (volatile uint32_t *)(
+            framebuffer_base + (uintptr_t)(MARGIN + y) * framebuffer.pitch);
+        for (unsigned glyph = 0; glyph < glyph_count; glyph++) {
+            uint8_t bits = glyphs[glyph][y / SCALE];
+            for (unsigned x = 0; x < WIDTH * SCALE; x++) {
+                if (bits & (1u << (WIDTH - 1 - x / SCALE))) {
+                    row[MARGIN + glyph * ADVANCE * SCALE + x] = 0xffffffffu;
+                }
+            }
+        }
+    }
+}
+
 const char *framebuffer_test(struct framebuffer_info *info) {
     if (!framebuffer_base) {
         const char *error = allocate_framebuffer();
@@ -177,6 +205,7 @@ const char *framebuffer_test(struct framebuffer_info *info) {
             row[x] = x < first_edge ? red : (x < second_edge ? 0xff00ff00u : blue);
         }
     }
+    draw_myos_label();
     __asm__ volatile ("dsb sy" ::: "memory");
     *info = framebuffer;
     return 0;
