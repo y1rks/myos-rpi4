@@ -1,9 +1,10 @@
+#include <stdint.h>
 #include "shell.h"
 #include "uart.h"
+#include "timer.h"
 
 #define INPUT_SIZE 128
 
-// 文字列が一致するか比較する
 static int str_equal(const char *a, const char *b) {
     while (*a && *b) {
         if (*a != *b) return 0;
@@ -13,7 +14,21 @@ static int str_equal(const char *a, const char *b) {
     return *a == *b;
 }
 
-// 入力されたコマンドを実行する
+// 64bit整数を10進数として表示
+static void uart_put_uint64(uint64_t value) {
+    char digits[20];
+    unsigned int length = 0;
+
+    do {
+        digits[length++] = '0' + (value % 10);
+        value /= 10;
+    } while (value > 0);
+
+    while (length > 0) {
+        uart_putc(digits[--length]);
+    }
+}
+
 static void execute_command(const char *line) {
     if (str_equal(line, "help")) {
         uart_puts("Available commands:\r\n");
@@ -21,12 +36,18 @@ static void execute_command(const char *line) {
         uart_puts("  version\r\n");
         uart_puts("  echo <text>\r\n");
         uart_puts("  clear\r\n");
+        uart_puts("  uptime\r\n");
     }
     else if (str_equal(line, "version")) {
-        uart_puts("MyOS v0.2\r\n");
+        uart_puts("MyOS v0.3\r\n");
     }
     else if (str_equal(line, "clear")) {
         uart_puts("\x1b[2J\x1b[H");
+    }
+    else if (str_equal(line, "uptime")) {
+        uart_puts("Uptime: ");
+        uart_put_uint64(timer_uptime_seconds());
+        uart_puts(" seconds\r\n");
     }
     else if (str_equal(line, "echo")) {
         uart_puts("\r\n");
@@ -46,24 +67,23 @@ static void execute_command(const char *line) {
     }
 }
 
-// シェルのメインループ
 void shell_run(void) {
     char input[INPUT_SIZE];
     unsigned int length = 0;
     int previous_cr = 0;
 
-    uart_puts("Welcome to MyOS v0.2!\r\n\r\n");
+    uart_puts("Welcome to MyOS v0.3!\r\n\r\n");
     uart_puts("myos> ");
 
     while (1) {
         char ch = uart_getc();
 
-        // Enterキー
         if (ch == '\r' || ch == '\n') {
             if (ch == '\n' && previous_cr) {
                 previous_cr = 0;
                 continue;
             }
+
             previous_cr = (ch == '\r');
 
             uart_puts("\r\n");
@@ -76,17 +96,17 @@ void shell_run(void) {
             length = 0;
             uart_puts("myos> ");
         }
-        // Backspaceキー
         else if (ch == '\b' || ch == 127) {
             previous_cr = 0;
+
             if (length > 0) {
                 length--;
                 uart_puts("\b \b");
             }
         }
-        // 通常の文字
         else {
             previous_cr = 0;
+
             if (ch >= 32 && ch <= 126 &&
                 length < INPUT_SIZE - 1) {
                 input[length++] = ch;
