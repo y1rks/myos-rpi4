@@ -6,6 +6,8 @@ v0.6 adds the EL1 stage-1 MMU, using an **identity map** for the **1 GiB Raspber
 
 - `0x00000000–0x3FFFFFFF` → Normal memory, **1 GiB L1 block**.
 - `0xFE000000–0xFFFFFFFF` → Device-nGnRnE, **16 × 2 MiB L2 blocks**.
+- v0.8-dev additionally maps `0xFD400000–0xFD5FFFFF` as Device-nGnRnE for the PCIe host registers.
+- The xHCI bring-up build maps `0x600000000–0x6001FFFFF` as Device-nGnRnE for the VL805 register window.
 - All other VAs are unmapped.
 - Uses the 4 KiB translation granule and one table each at levels L1 and L2.
 - Enables **SCTLR_EL1.M only** (caches remain disabled during this learning stage).
@@ -16,7 +18,9 @@ The existing v0.5 `memory.c` still allocates from its own explicitly reserved 25
 v0.7 adds `fbtest`. It requests a 640 × 480, 32-bit framebuffer from the VideoCore firmware through the property mailbox. It validates the returned mode and mapped buffer range, then uses the firmware's pitch and pixel order to draw red, green, and blue bars. The command prints the returned width, height, pitch, and pixel order on UART. A mailbox timeout returns control to the shell.
 
 v0.8-dev adds a white `MYOS` label over the bars. Each character is a 5 × 7 bitmap drawn at 4× scale.
-Use `fbtext <text>` to draw your own label over the bars. It supports letters, digits, and spaces. Lowercase is displayed as uppercase, and other printable characters appear as `?`. Drawing stops before the next character would extend past the right edge.
+Use `fbtext <text>` to draw your own label over the bars. It supports letters, digits, and spaces. Lowercase is displayed as uppercase, and other printable characters appear as `?`. Text wraps at the right edge one character at a time. Drawing stops when the next line would extend below the screen.
+
+The shell displays its prompt, typed characters, and output on HDMI as well as UART. It polls both USB-UART and a USB HID boot keyboard. The keyboard driver uses a US layout and supports a keyboard connected directly or through a single USB 2 high-speed hub, including the Pi 4's onboard hub. Connect the keyboard before boot. The HDMI console uses a 5 × 7 bitmap font at 2× scale, wraps long lines, and scrolls when it reaches the bottom. Lowercase letters appear as uppercase on HDMI. The graphics demos leave their image on screen. Run `clear` to restore the HDMI console after a demo.
 
 ## Build
 
@@ -37,11 +41,18 @@ file kernel.elf
 
 Boot logs should show `[mmu] enabling identity map...` followed by `[mmu] identity mapping enabled`. If only the first prints, investigate TCR/MAIR/table descriptors and address mapping.
 
+Check for `USB keyboard: ready` and `MYOS>` on HDMI. Type `help` and `echo Hello` on the Pi's USB keyboard and verify the prompt, command, and result. Use Backspace while typing to check erasing. UART can also be used to enter commands and read the detailed USB initialization logs.
+
+Run `usbinfo` from UART to check the PCIe link and downstream bus. It brings up the link if needed and prints the USB host controller's PCI ID and class code if configuration space is reachable. This is a controller discovery step for future USB keyboard input.
+
+If no keyboard was detected at boot, run `usbstart` from UART with the keyboard attached. It prints a bitmap of connected root ports and retries keyboard discovery. After a transfer timeout, power-cycle before retrying.
+
 ## Test
 
 ```text
 myos> fbtest
 myos> fbtext Hello 123!
+myos> fbtext ABCDEFGHIJKLMNOPQRSTUVWXYZ123
 myos> mmuinfo
 myos> memtest
 myos> meminfo
@@ -50,6 +61,8 @@ myos> ticks
 ```
 
 After `fbtest`, expect three vertical bars on HDMI in left-to-right red, green, blue order, with white `MYOS` text in the upper left. The example `fbtext` command replaces the label with `HELLO 123?`. UART should report `color bars drawn`. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
+
+At 640 pixels wide, the long example displays `ABCDEFGHIJKLMNOPQRSTUVWXYZ` on the first line and `123` on the second.
 
 Expect `MMU: enabled`, `Page allocator self-test: PASS`, unchanged 64-page pool counts, and an increasing `ticks` value.
 

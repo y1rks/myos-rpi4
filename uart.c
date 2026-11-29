@@ -63,6 +63,11 @@ char uart_getc(void) {
     return (char)(UART_DR & 0xFF);
 }
 
+int uart_try_getc(void) {
+    if (UART_FR & (1u << 4)) return -1;
+    return UART_DR & 0xffu;
+}
+
 void uart_puts(const char *str) {
     while (*str) {
         uart_putc(*str++);

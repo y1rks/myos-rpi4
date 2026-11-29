@@ -17,10 +17,14 @@ FLAGS="--target=aarch64-none-elf -mcpu=cortex-a72 -ffreestanding -fno-stack-prot
 "$CLANG" $FLAGS -O2 -c memory.c -o memory.o
 "$CLANG" $FLAGS -O2 -c mmu.c -o mmu.o
 "$CLANG" $FLAGS -O2 -c framebuffer.c -o framebuffer.o
+"$CLANG" $FLAGS -O2 -c pcie.c -o pcie.o
+"$CLANG" $FLAGS -O2 -c mailbox.c -o mailbox.o
+"$CLANG" $FLAGS -O2 -c xhci.c -o xhci.o
+"$CLANG" $FLAGS -O2 -c hid_keyboard.c -o hid_keyboard.o
 
 "$LLD" -m aarch64elf -T linker.ld \
     start.o vectors.o kernel.o uart.o shell.o timer.o irq.o memory.o mmu.o \
-    framebuffer.o -o kernel.elf
+    framebuffer.o pcie.o mailbox.o xhci.o hid_keyboard.o -o kernel.elf
 
 "$OBJCOPY" -O binary kernel.elf kernel8.img
 

@@ -1,16 +1,7 @@
 #include "framebuffer.h"
-#include "timer.h"
+#include "mailbox.h"
 #include "uart.h"
 
-#define MMIO32(addr) (*(volatile uint32_t *)(addr))
-#define MAILBOX_BASE         0xFE00B880UL
-#define MAILBOX_READ         MMIO32(MAILBOX_BASE + 0x00)
-#define MAILBOX_READ_STATUS  MMIO32(MAILBOX_BASE + 0x18)
-#define MAILBOX_WRITE        MMIO32(MAILBOX_BASE + 0x20)
-#define MAILBOX_WRITE_STATUS MMIO32(MAILBOX_BASE + 0x38)
-#define MAILBOX_FULL         (1u << 31)
-#define MAILBOX_EMPTY        (1u << 30)
-#define PROPERTY_CHANNEL     8u
 #define RESPONSE_OK          0x80000000u
 #define RESPONSE_PARTIAL     0x80000001u
 #define RAM_END              0x40000000u
@@ -85,22 +76,8 @@ static const char *allocate_framebuffer(void) {
     for (unsigned i = 0; i < sizeof(message); i++) {
         destination[i] = source[i];
     }
-    uint32_t token = (uint32_t)(uintptr_t)&message | PROPERTY_CHANNEL;
-    uint64_t start = timer_uptime_seconds();
-    while (MAILBOX_WRITE_STATUS & MAILBOX_FULL) {
-        if (timer_uptime_seconds() - start >= 2) return "mailbox write timeout";
-    }
-
-    __asm__ volatile ("dsb sy" ::: "memory");
-    MAILBOX_WRITE = token;
-    response_pending = 1;
-    start = timer_uptime_seconds();
-    for (;;) {
-        if (!(MAILBOX_READ_STATUS & MAILBOX_EMPTY) && MAILBOX_READ == token) break;
-        if (timer_uptime_seconds() - start >= 2) return "mailbox response timeout";
-    }
-    __asm__ volatile ("dsb sy" ::: "memory");
-    response_pending = 0;
+    const char *error = mailbox_property_call(&message, &response_pending);
+    if (error) return error;
 
     uint32_t status = message.response;
     if ((status != RESPONSE_OK && status != RESPONSE_PARTIAL) ||
@@ -159,10 +136,28 @@ static const char *allocate_framebuffer(void) {
     return 0;
 }
 
-static void draw_label(const char *text) {
-    enum { WIDTH = 5, HEIGHT = 7, SCALE = 4, MARGIN = 16, ADVANCE = 6 };
+enum {
+    GLYPH_WIDTH = 5, GLYPH_HEIGHT = 7,
+    CELL_WIDTH = GLYPH_WIDTH + 1, CELL_HEIGHT = GLYPH_HEIGHT + 1,
+    CONSOLE_SCALE = 2,
+    CONSOLE_CELL_WIDTH = CELL_WIDTH * CONSOLE_SCALE,
+    CONSOLE_CELL_HEIGHT = CELL_HEIGHT * CONSOLE_SCALE,
+};
+
+#define BLACK 0xff000000u
+#define WHITE 0xffffffffu
+
+static unsigned console_column;
+static unsigned console_row;
+static int console_active;
+
+static volatile uint32_t *pixel_row(unsigned y) {
+    return (volatile uint32_t *)(framebuffer_base + (uintptr_t)y * framebuffer.pitch);
+}
+
+static const uint8_t *font_glyph(char ch) {
     /* One byte per row, with bit 4 at the left edge of each glyph. */
-    static const uint8_t letters[][HEIGHT] = {
+    static const uint8_t letters[][GLYPH_HEIGHT] = {
         {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}, /* A */
         {0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e}, /* B */
         {0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e}, /* C */
@@ -190,7 +185,7 @@ static void draw_label(const char *text) {
         {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04}, /* Y */
         {0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f}, /* Z */
     };
-    static const uint8_t digits[][HEIGHT] = {
+    static const uint8_t digits[][GLYPH_HEIGHT] = {
         {0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e}, /* 0 */
         {0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e}, /* 1 */
         {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f}, /* 2 */
@@ -202,29 +197,129 @@ static void draw_label(const char *text) {
         {0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e}, /* 8 */
         {0x0e, 0x11, 0x11, 0x0f, 0x01, 0x01, 0x0e}, /* 9 */
     };
-    static const uint8_t unknown[HEIGHT] = {0x0e, 0x11, 0x01, 0x02, 0x04, 0, 0x04};
-    if (framebuffer.height < MARGIN + HEIGHT * SCALE) return;
+    static const uint8_t punctuation[][GLYPH_HEIGHT] = {
+        [' ' - ' '] = {0},
+        ['!' - ' '] = {4, 4, 4, 4, 4, 0, 4},
+        ['(' - ' '] = {2, 4, 8, 8, 8, 4, 2},
+        [')' - ' '] = {8, 4, 2, 2, 2, 4, 8},
+        [',' - ' '] = {0, 0, 0, 0, 0, 4, 8},
+        ['-' - ' '] = {0, 0, 0, 31, 0, 0, 0},
+        ['.' - ' '] = {0, 0, 0, 0, 0, 0, 4},
+        ['/' - ' '] = {1, 1, 2, 4, 8, 16, 16},
+        [':' - ' '] = {0, 0, 4, 0, 4, 0, 0},
+        ['<' - ' '] = {1, 2, 4, 8, 4, 2, 1},
+        ['=' - ' '] = {0, 0, 31, 0, 31, 0, 0},
+        ['>' - ' '] = {16, 8, 4, 2, 4, 8, 16},
+        ['?' - ' '] = {14, 17, 1, 2, 4, 0, 4},
+    };
+    if (ch >= 'a' && ch <= 'z') ch = ch - 'a' + 'A';
+    if (ch >= 'A' && ch <= 'Z') return letters[ch - 'A'];
+    if (ch >= '0' && ch <= '9') return digits[ch - '0'];
+    if (ch == ' ') return punctuation[0];
+    if (ch > ' ' && ch <= '?') {
+        const uint8_t *glyph = punctuation[ch - ' '];
+        for (unsigned y = 0; y < GLYPH_HEIGHT; y++) {
+            if (glyph[y]) return glyph;
+        }
+    }
+    return punctuation['?' - ' '];
+}
 
-    for (unsigned left = MARGIN; *text && left + WIDTH * SCALE <= framebuffer.width;
-         left += ADVANCE * SCALE, text++) {
-        char ch = *text;
-        if (ch == ' ') continue;
-        if (ch >= 'a' && ch <= 'z') ch = ch - 'a' + 'A';
-        const uint8_t *glyph = unknown;
-        if (ch >= 'A' && ch <= 'Z') glyph = letters[ch - 'A'];
-        else if (ch >= '0' && ch <= '9') glyph = digits[ch - '0'];
-
-        for (unsigned y = 0; y < HEIGHT * SCALE; y++) {
-            volatile uint32_t *row = (volatile uint32_t *)(
-                framebuffer_base + (uintptr_t)(MARGIN + y) * framebuffer.pitch);
-            uint8_t bits = glyph[y / SCALE];
-            for (unsigned x = 0; x < WIDTH * SCALE; x++) {
-                if (bits & (1u << (WIDTH - 1 - x / SCALE))) {
-                    row[left + x] = 0xffffffffu;
-                }
+static void draw_glyph(char ch, unsigned left, unsigned top, unsigned scale,
+                       int opaque) {
+    const uint8_t *glyph = font_glyph(ch);
+    for (unsigned y = 0; y < GLYPH_HEIGHT * scale; y++) {
+        volatile uint32_t *row = pixel_row(top + y);
+        uint8_t bits = glyph[y / scale];
+        for (unsigned x = 0; x < GLYPH_WIDTH * scale; x++) {
+            if (bits & (1u << (GLYPH_WIDTH - 1 - x / scale))) {
+                row[left + x] = WHITE;
+            } else if (opaque) {
+                row[left + x] = BLACK;
             }
         }
     }
+}
+
+static void draw_label(const char *text) {
+    enum { SCALE = 4, MARGIN = 16 };
+    if (framebuffer.width < MARGIN + GLYPH_WIDTH * SCALE) return;
+
+    unsigned top = MARGIN;
+    for (unsigned left = MARGIN; *text; left += CELL_WIDTH * SCALE, text++) {
+        if (left + GLYPH_WIDTH * SCALE > framebuffer.width) {
+            left = MARGIN;
+            top += CELL_HEIGHT * SCALE;
+        }
+        if (top + GLYPH_HEIGHT * SCALE > framebuffer.height) break;
+
+        /* Keep the original demo's letter, digit and space repertoire. */
+        char ch = *text;
+        if ((ch < 'A' || ch > 'Z') && (ch < 'a' || ch > 'z') &&
+            (ch < '0' || ch > '9') && ch != ' ') ch = '?';
+        draw_glyph(ch, left, top, SCALE, 0);
+    }
+}
+
+static void clear_rows(unsigned first, unsigned end) {
+    for (unsigned y = first; y < end; y++) {
+        volatile uint32_t *row = pixel_row(y);
+        for (unsigned x = 0; x < framebuffer.width; x++) row[x] = BLACK;
+    }
+}
+
+const char *framebuffer_console_clear(void) {
+    if (!framebuffer_base) {
+        const char *error = allocate_framebuffer();
+        if (error) return error;
+    }
+    if (framebuffer.width < CONSOLE_CELL_WIDTH ||
+        framebuffer.height < CONSOLE_CELL_HEIGHT) return "screen too small for console";
+
+    clear_rows(0, framebuffer.height);
+    console_column = 0;
+    console_row = 0;
+    console_active = 1;
+    __asm__ volatile ("dsb sy" ::: "memory");
+    return 0;
+}
+
+static void console_newline(void) {
+    unsigned rows = framebuffer.height / CONSOLE_CELL_HEIGHT;
+    console_column = 0;
+    if (console_row + 1 < rows) {
+        console_row++;
+        return;
+    }
+
+    /* Copy toward the top, so each source scanline is read before reuse. */
+    unsigned last_line = (rows - 1) * CONSOLE_CELL_HEIGHT;
+    for (unsigned y = 0; y < last_line; y++) {
+        volatile uint32_t *dest = pixel_row(y);
+        volatile uint32_t *source = pixel_row(y + CONSOLE_CELL_HEIGHT);
+        for (unsigned x = 0; x < framebuffer.width; x++) dest[x] = source[x];
+    }
+    clear_rows(last_line, framebuffer.height);
+}
+
+void framebuffer_console_putc(char ch) {
+    if (!console_active) return;
+    unsigned columns = framebuffer.width / CONSOLE_CELL_WIDTH;
+    if (ch == '\n') {
+        console_newline();
+    } else if (ch == '\b') {
+        if (console_column == 0 && console_row > 0) {
+            console_row--;
+            console_column = columns;
+        }
+        if (console_column > 0) console_column--;
+    } else if (ch >= ' ' && ch <= '~') {
+        if (console_column == columns) console_newline();
+        draw_glyph(ch, console_column * CONSOLE_CELL_WIDTH,
+                   console_row * CONSOLE_CELL_HEIGHT, CONSOLE_SCALE, 1);
+        console_column++;
+    }
+    __asm__ volatile ("dsb sy" ::: "memory");
 }
 
 const char *framebuffer_test(const char *label, struct framebuffer_info *info) {
@@ -233,6 +328,7 @@ const char *framebuffer_test(const char *label, struct framebuffer_info *info) {
         if (error) return error;
     }
 
+    console_active = 0;
     /* On little-endian ARM, RGB puts red in the low byte. */
     uint32_t red = framebuffer.rgb_order ? 0xff0000ffu : 0xffff0000u;
     uint32_t blue = framebuffer.rgb_order ? 0xffff0000u : 0xff0000ffu;
@@ -240,7 +336,7 @@ const char *framebuffer_test(const char *label, struct framebuffer_info *info) {
     uint32_t second_edge = framebuffer.width * 2 / 3;
     for (uint32_t y = 0; y < framebuffer.height; y++) {
         volatile uint32_t *row =
-            (volatile uint32_t *)(framebuffer_base + (uintptr_t)y * framebuffer.pitch);
+            pixel_row(y);
         for (uint32_t x = 0; x < framebuffer.width; x++) {
             row[x] = x < first_edge ? red : (x < second_edge ? 0xff00ff00u : blue);
         }

@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+void timer_delay_us(uint32_t microseconds);
+
 void timer_init(void);
 uint64_t timer_uptime_seconds(void);
 void timer_irq_start(void);

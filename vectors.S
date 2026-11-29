@@ -13,7 +13,7 @@ vectors:
     VECTOR unexpected_exception
     VECTOR unexpected_exception
     // Current EL with SPx (EL1h)
-    VECTOR unexpected_exception
+    VECTOR sync_entry
     VECTOR irq_entry
     VECTOR unexpected_exception
     VECTOR unexpected_exception
@@ -70,4 +70,11 @@ irq_entry:
     eret
 
 unexpected_exception:
+    b unexpected_exception
+
+sync_entry:
+    mrs x0, esr_el1
+    mrs x1, elr_el1
+    mrs x2, far_el1
+    bl sync_exception
     b unexpected_exception

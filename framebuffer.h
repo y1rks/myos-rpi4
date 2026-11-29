@@ -12,5 +12,7 @@ struct framebuffer_info {
 
 /* Returns an error message, or NULL on success. */
 const char *framebuffer_test(const char *label, struct framebuffer_info *info);
+const char *framebuffer_console_clear(void);
+void framebuffer_console_putc(char ch);
 
 #endif

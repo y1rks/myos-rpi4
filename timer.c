@@ -16,6 +16,12 @@ void timer_init(void) {
     boot_ticks = timer_get_ticks();
 }
 
+void timer_delay_us(uint32_t microseconds) {
+    uint64_t duration = (counter_freq * microseconds + 999999u) / 1000000u;
+    uint64_t start = timer_get_ticks();
+    while (timer_get_ticks() - start < duration) {}
+}
+
 uint64_t timer_uptime_seconds(void) {
     if (counter_freq == 0) return 0;
     return (timer_get_ticks() - boot_ticks) / counter_freq;

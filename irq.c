@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "irq.h"
 #include "timer.h"
+#include "uart.h"
 
 #define REG32(addr) (*(volatile uint32_t *)(addr))
 #define GICD_BASE 0xFF841000UL
@@ -8,6 +9,21 @@
 #define TIMER_IRQ 30u
 
 extern char vectors[];
+
+static void print_exception_register(const char *name, uint64_t value) {
+    static const char hex[] = "0123456789abcdef";
+    uart_puts(name);
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        uart_putc(hex[(value >> shift) & 15u]);
+    }
+}
+
+void sync_exception(uint64_t esr, uint64_t elr, uint64_t far) {
+    print_exception_register("[exception] ESR_EL1=0x", esr);
+    print_exception_register(" ELR_EL1=0x", elr);
+    print_exception_register(" FAR_EL1=0x", far);
+    uart_puts("\r\n");
+}
 
 void exceptions_init(void) {
     __asm__ volatile (
