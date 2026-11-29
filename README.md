@@ -1,41 +1,36 @@
-# MyOS: Raspberry Pi 4 bare-metal starter
+# MyOS — Raspberry Pi 4 bare-metal kernel
 
-This starter builds a 64-bit ARM64 bare-metal kernel. It emits `Hello from MyOS!` through PL011 UART0 on a Raspberry Pi 4.
+Learning project for a 64-bit ARM64 bare-metal OS on Raspberry Pi 4.
 
-## Build on Apple Silicon Mac
+## Versions
+
+- v0.1: Boot the kernel and print text using PL011 UART.
+- v0.2: Interactive shell (help, version, echo, clear).
+- v0.3: Read the ARM generic timer (uptime).
+- v0.4: Receive periodic timer interrupts through the GIC (ticks).
+- v0.5: 4 KiB page allocation and free from a **reserved, kernel-owned 256 KiB pool** (meminfo, memtest).
+
+## Building on macOS (Apple Silicon)
 
 Requires Homebrew `llvm` and `lld`.
 
 ```sh
-cd myos-rpi4-starter
 ./build.sh
 file kernel.elf
 ls -lh kernel8.img
 ```
 
-`kernel8.img` is the bootable raw kernel image. This build step does **not** modify your microSD card or execute a simulator.
+To boot: copy `kernel8.img` to the FAT32 `MYOS` partition. Keep the existing Raspberry Pi 4 firmware and `config.txt` configuration from v0.4.
 
-## What each file does
+Use a 3.3V USB-UART cable connected to Raspberry Pi GPIO14 TX, GPIO15 RX and GND. Never connect the cable's 5V power wire. Open `screen /dev/cu.usbserial-0001 115200` on the Mac (adjust port as necessary), then power on the Pi.
 
-- `start.S`: AArch64 entry point, parks additional cores, sets stack pointer, calls C kernel.
-- `kernel.c`: Writes a string into the PL011 UART transmit data register; assumes firmware has enabled and configured UART0.
-- `linker.ld`: Places the image at physical address `0x80000`, adds a 16 KiB stack.
-- `build.sh`: Cross-compiles and makes `kernel8.img`.
+## New commands
 
-## Later real-hardware setup
+- `meminfo`: show available/free/used pages *in the 256 KiB managed pool*, not all device RAM.
+- `memtest`: allocate two pages, check alignment, write/read 4 KiB per page, test freeing and reuse, and report PASS/FAIL.
 
-Do not erase an SD card with important files. For Raspberry Pi 4, a working FAT32 boot partition containing matching Raspberry Pi firmware files is needed, plus `kernel8.img`. The boot `config.txt` should enable 64-bit mode, UART and place PL011 UART0 on GPIO14/15:
+## Safety and scope
 
-```
-arm_64bit=1
-enable_uart=1
-dtoverlay=disable-bt
-```
+The allocator only handles memory reserved in `.bss` by the linker and zero-initialized in `start.S`. It deliberately does **not** yet manage all available physical RAM, interpret Device Tree reserved ranges, provide dynamic heap allocation, enable MMU, or support concurrent calls from multiple cores/interrupt handlers. These are later steps.
 
-GPIO header wiring for 3.3V USB-UART:
-- Pi physical pin 6: GND -> adapter GND
-- Pi physical pin 8: GPIO14 TX -> adapter RX
-- Pi physical pin 10: GPIO15 RX -> adapter TX
-- Never connect the adapter's 5V power line to the Pi GPIO.
-
-This example relies on the Raspberry Pi firmware setting up PL011 when UART is enabled. If no text appears, check boot files, UART pin routing, and UART configuration.
+The Raspberry Pi firmware loads `kernel8.img` to address `0x80000`. `start.S` initializes `.bss`, enters EL1, and uses an explicit 16 KiB stack. Existing timer IRQ functionality remains enabled.

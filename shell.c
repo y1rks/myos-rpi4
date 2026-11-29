@@ -2,6 +2,7 @@
 #include "shell.h"
 #include "uart.h"
 #include "timer.h"
+#include "memory.h"
 
 #define INPUT_SIZE 128
 
@@ -40,8 +41,10 @@ static void execute_command(const char *line) {
         uart_puts("  clear\r\n");
         uart_puts("  uptime\r\n");
         uart_puts("  ticks\r\n");
+        uart_puts("  meminfo\r\n");
+        uart_puts("  memtest\r\n");
     } else if (str_equal(line, "version")) {
-        uart_puts("MyOS v0.4\r\n");
+        uart_puts("MyOS v0.5\r\n");
     } else if (str_equal(line, "clear")) {
         uart_puts("\x1b[2J\x1b[H");
     } else if (str_equal(line, "uptime")) {
@@ -52,6 +55,19 @@ static void execute_command(const char *line) {
         uart_puts("Timer interrupts: ");
         uart_put_uint64(timer_irq_count());
         uart_puts("\r\n");
+    } else if (str_equal(line, "meminfo")) {
+        uart_puts("Page size: ");
+        uart_put_uint64(PAGE_SIZE);
+        uart_puts(" bytes\r\nPool: ");
+        uart_put_uint64(memory_total_pages());
+        uart_puts(" pages (262144 bytes)\r\nUsed: ");
+        uart_put_uint64(memory_used_pages());
+        uart_puts(" pages\r\nFree: ");
+        uart_put_uint64(memory_free_pages());
+        uart_puts(" pages\r\n");
+    } else if (str_equal(line, "memtest")) {
+        uart_puts("Page allocator self-test: ");
+        uart_puts(memory_self_test() ? "PASS\r\n" : "FAIL\r\n");
     } else if (str_equal(line, "echo")) {
         uart_puts("\r\n");
     } else if (str_prefix(line, "echo ")) {
@@ -69,7 +85,7 @@ void shell_run(void) {
     unsigned int length = 0;
     int previous_cr = 0;
 
-    uart_puts("Welcome to MyOS v0.4!\r\n\r\n");
+    uart_puts("Welcome to MyOS v0.5!\r\n\r\n");
     uart_puts("myos> ");
 
     while (1) {
