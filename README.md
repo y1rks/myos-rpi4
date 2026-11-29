@@ -1,4 +1,4 @@
-# MyOS — Raspberry Pi 4 bare-metal kernel (v0.6)
+# MyOS — Raspberry Pi 4 bare-metal kernel (v0.7)
 
 v0.1–v0.5: PL011 UART, command shell, uptime, periodic timer IRQ through GIC-400, and a 64-page / 256 KiB reserved-memory allocator.
 
@@ -13,6 +13,8 @@ v0.6 adds the EL1 stage-1 MMU, using an **identity map** for the **1 GiB Raspber
 
 The existing v0.5 `memory.c` still allocates from its own explicitly reserved 256 KiB pool; `meminfo` is about that pool only.
 
+v0.7 adds `fbtest`. It requests a 640 × 480, 32-bit framebuffer from the VideoCore firmware through the property mailbox. It validates the returned mode and mapped buffer range, then uses the firmware's pitch and pixel order to draw red, green, and blue bars. The command prints the returned width, height, pitch, and pixel order on UART. A mailbox timeout returns control to the shell.
+
 ## Build
 
 On Apple Silicon with Homebrew `llvm` and `lld`:
@@ -24,9 +26,9 @@ file kernel.elf
 
 ## Boot (real hardware only)
 
-- First complete and commit v0.5 (including tag `v0.5`), so you can roll back if needed.
-- Keep the previous v0.4+ Raspberry Pi boot firmware and config settings, including `enable_gic=1`, `enable_uart=1`, `dtoverlay=disable-bt`, and `init_uart_clock=48000000`. **Do not change `config.txt` for v0.6.**
-- Power off the Raspberry Pi, mount the `MYOS` microSD on your Mac, copy the new `kernel8.img`, and eject it.
+- Start with the firmware and `config.txt` from the working v0.6 microSD, including `enable_gic=1`, `enable_uart=1`, `dtoverlay=disable-bt`, and `init_uart_clock=48000000`.
+- Power off the Raspberry Pi, mount the `MYOS` microSD on your Mac, back up the v0.6 `kernel8.img`, copy the new `kernel8.img`, and eject the card.
+- Connect the monitor to HDMI0 (the micro-HDMI port next to USB-C power) and select that input before powering on the Pi.
 - Connect a **3.3V** USB-UART cable to GPIO14 TX (physical pin 8), GPIO15 RX (physical pin 10), and ground (physical pin 6). Never connect the 5V power wire.
 - Open `screen /dev/cu.usbserial-0001 115200` (substitute your actual port) and power on the Raspberry Pi.
 
@@ -35,12 +37,15 @@ Boot logs should show `[mmu] enabling identity map...` followed by `[mmu] identi
 ## Test
 
 ```text
+myos> fbtest
 myos> mmuinfo
 myos> memtest
 myos> meminfo
 myos> uptime
 myos> ticks
 ```
+
+Expect three vertical bars on HDMI, in left-to-right red, green, blue order, and `color bars drawn` on UART. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
 
 Expect `MMU: enabled`, `Page allocator self-test: PASS`, unchanged 64-page pool counts, and an increasing `ticks` value.
 

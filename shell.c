@@ -4,8 +4,10 @@
 #include "timer.h"
 #include "memory.h"
 #include "mmu.h"
+#include "framebuffer.h"
 
 #define INPUT_SIZE 128
+#define MYOS_VERSION "v0.7"
 
 static int str_equal(const char *a, const char *b) {
     while (*a && *b) {
@@ -45,8 +47,9 @@ static void execute_command(const char *line) {
         uart_puts("  meminfo\r\n");
         uart_puts("  memtest\r\n");
         uart_puts("  mmuinfo\r\n");
+        uart_puts("  fbtest\r\n");
     } else if (str_equal(line, "version")) {
-        uart_puts("MyOS v0.6\r\n");
+        uart_puts("MyOS " MYOS_VERSION "\r\n");
     } else if (str_equal(line, "clear")) {
         uart_puts("\x1b[2J\x1b[H");
     } else if (str_equal(line, "uptime")) {
@@ -64,6 +67,24 @@ static void execute_command(const char *line) {
         uart_puts("RAM block: 0x00000000-0x3FFFFFFF Normal\r\n");
         uart_puts("MMIO blocks: 0xFE000000-0xFFFFFFFF Device\r\n");
         uart_puts("Translation granule: 4 KiB\r\n");
+    } else if (str_equal(line, "fbtest")) {
+        struct framebuffer_info info;
+        const char *error = framebuffer_test(&info);
+        if (error) {
+            uart_puts("Framebuffer: ");
+            uart_puts(error);
+            uart_puts("\r\n");
+        } else {
+            uart_puts("Framebuffer: ");
+            uart_put_uint64(info.width);
+            uart_putc('x');
+            uart_put_uint64(info.height);
+            uart_puts(", pitch ");
+            uart_put_uint64(info.pitch);
+            uart_puts(" bytes, 32 bpp ");
+            uart_puts(info.rgb_order ? "RGB" : "BGR");
+            uart_puts(", color bars drawn\r\n");
+        }
     } else if (str_equal(line, "meminfo")) {
         uart_puts("Page size: ");
         uart_put_uint64(PAGE_SIZE);
@@ -94,7 +115,7 @@ void shell_run(void) {
     unsigned int length = 0;
     int previous_cr = 0;
 
-    uart_puts("Welcome to MyOS v0.6!\r\n\r\n");
+    uart_puts("Welcome to MyOS " MYOS_VERSION "!\r\n\r\n");
     uart_puts("myos> ");
 
     while (1) {
