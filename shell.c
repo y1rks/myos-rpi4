@@ -3,6 +3,7 @@
 #include "uart.h"
 #include "timer.h"
 #include "memory.h"
+#include "mmu.h"
 
 #define INPUT_SIZE 128
 
@@ -43,8 +44,9 @@ static void execute_command(const char *line) {
         uart_puts("  ticks\r\n");
         uart_puts("  meminfo\r\n");
         uart_puts("  memtest\r\n");
+        uart_puts("  mmuinfo\r\n");
     } else if (str_equal(line, "version")) {
-        uart_puts("MyOS v0.5\r\n");
+        uart_puts("MyOS v0.6\r\n");
     } else if (str_equal(line, "clear")) {
         uart_puts("\x1b[2J\x1b[H");
     } else if (str_equal(line, "uptime")) {
@@ -55,6 +57,13 @@ static void execute_command(const char *line) {
         uart_puts("Timer interrupts: ");
         uart_put_uint64(timer_irq_count());
         uart_puts("\r\n");
+    } else if (str_equal(line, "mmuinfo")) {
+        uart_puts("MMU: ");
+        uart_puts(mmu_is_enabled() ? "enabled\r\n" : "disabled\r\n");
+        uart_puts("Mapping: identity (VA == PA)\r\n");
+        uart_puts("RAM block: 0x00000000-0x3FFFFFFF Normal\r\n");
+        uart_puts("MMIO blocks: 0xFE000000-0xFFFFFFFF Device\r\n");
+        uart_puts("Translation granule: 4 KiB\r\n");
     } else if (str_equal(line, "meminfo")) {
         uart_puts("Page size: ");
         uart_put_uint64(PAGE_SIZE);
@@ -85,7 +94,7 @@ void shell_run(void) {
     unsigned int length = 0;
     int previous_cr = 0;
 
-    uart_puts("Welcome to MyOS v0.5!\r\n\r\n");
+    uart_puts("Welcome to MyOS v0.6!\r\n\r\n");
     uart_puts("myos> ");
 
     while (1) {
