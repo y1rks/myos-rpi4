@@ -1,31 +1,22 @@
 #!/bin/sh
 set -eu
 
-CLANG="$(brew --prefix llvm)/bin/clang"
-LLD="$(brew --prefix lld)/bin/ld.lld"
-OBJCOPY="$(brew --prefix llvm)/bin/llvm-objcopy"
+cd "$(dirname "$0")"
 
+LLVM_BIN="$(brew --prefix llvm)/bin"
+LLD="$(brew --prefix lld)/bin/ld.lld"
+BUILD_DIR=build
 FLAGS="--target=aarch64-none-elf -mcpu=cortex-a72 -ffreestanding -fno-stack-protector -fno-builtin -fno-pic -fno-pie -mgeneral-regs-only -fno-unwind-tables -fno-asynchronous-unwind-tables"
 
-"$CLANG" $FLAGS -c start.S -o start.o
-"$CLANG" $FLAGS -c vectors.S -o vectors.o
-"$CLANG" $FLAGS -O2 -c kernel.c -o kernel.o
-"$CLANG" $FLAGS -O2 -c uart.c -o uart.o
-"$CLANG" $FLAGS -O2 -c shell.c -o shell.o
-"$CLANG" $FLAGS -O2 -c timer.c -o timer.o
-"$CLANG" $FLAGS -O2 -c irq.c -o irq.o
-"$CLANG" $FLAGS -O2 -c memory.c -o memory.o
-"$CLANG" $FLAGS -O2 -c mmu.c -o mmu.o
-"$CLANG" $FLAGS -O2 -c framebuffer.c -o framebuffer.o
-"$CLANG" $FLAGS -O2 -c pcie.c -o pcie.o
-"$CLANG" $FLAGS -O2 -c mailbox.c -o mailbox.o
-"$CLANG" $FLAGS -O2 -c xhci.c -o xhci.o
-"$CLANG" $FLAGS -O2 -c hid_keyboard.c -o hid_keyboard.o
+mkdir -p "$BUILD_DIR"
+set --
+for source in start.S vectors.S kernel.c uart.c shell.c timer.c irq.c memory.c mmu.c \
+              framebuffer.c pcie.c mailbox.c xhci.c hid_keyboard.c; do
+    object="$BUILD_DIR/${source%.*}.o"
+    "$LLVM_BIN/clang" $FLAGS -O2 -c "$source" -o "$object"
+    set -- "$@" "$object"
+done
 
-"$LLD" -m aarch64elf -T linker.ld \
-    start.o vectors.o kernel.o uart.o shell.o timer.o irq.o memory.o mmu.o \
-    framebuffer.o pcie.o mailbox.o xhci.o hid_keyboard.o -o kernel.elf
-
-"$OBJCOPY" -O binary kernel.elf kernel8.img
-
-echo "Built: kernel8.img"
+"$LLD" -m aarch64elf -T linker.ld "$@" -o "$BUILD_DIR/kernel.elf"
+"$LLVM_BIN/llvm-objcopy" -O binary "$BUILD_DIR/kernel.elf" "$BUILD_DIR/kernel8.img"
+echo "Built: $BUILD_DIR/kernel8.img"

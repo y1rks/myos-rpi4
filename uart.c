@@ -58,11 +58,6 @@ void uart_putc(char ch) {
     UART_DR = (uint8_t)ch;
 }
 
-char uart_getc(void) {
-    while (UART_FR & (1u << 4)) {}
-    return (char)(UART_DR & 0xFF);
-}
-
 int uart_try_getc(void) {
     if (UART_FR & (1u << 4)) return -1;
     return UART_DR & 0xffu;

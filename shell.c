@@ -82,8 +82,6 @@ static void execute_command(const char *line) {
         shell_puts("  meminfo\r\n");
         shell_puts("  memtest\r\n");
         shell_puts("  mmuinfo\r\n");
-        shell_puts("  fbtest\r\n");
-        shell_puts("  fbtext <text>\r\n");
         shell_puts("  usbinfo\r\n");
         shell_puts("  usbstart\r\n");
     } else if (str_equal(line, "version")) {
@@ -137,27 +135,6 @@ static void execute_command(const char *line) {
         }
         shell_puts("\r\n");
         if (!error) start_usb_keyboard();
-    } else if (str_equal(line, "fbtext") || str_equal(line, "fbtext ")) {
-        shell_puts("Usage: fbtext <text>\r\n");
-    } else if (str_equal(line, "fbtest") || str_prefix(line, "fbtext ")) {
-        const char *label = str_equal(line, "fbtest") ? "MYOS" : line + 7;
-        struct framebuffer_info info;
-        const char *error = framebuffer_test(label, &info);
-        if (error) {
-            shell_puts("Framebuffer: ");
-            shell_puts(error);
-            shell_puts("\r\n");
-        } else {
-            shell_puts("Framebuffer: ");
-            shell_put_uint64(info.width);
-            shell_putc('x');
-            shell_put_uint64(info.height);
-            shell_puts(", pitch ");
-            shell_put_uint64(info.pitch);
-            shell_puts(" bytes, 32 bpp ");
-            shell_puts(info.rgb_order ? "RGB" : "BGR");
-            shell_puts(", color bars drawn\r\n");
-        }
     } else if (str_equal(line, "meminfo")) {
         shell_puts("Page size: ");
         shell_put_uint64(PAGE_SIZE);

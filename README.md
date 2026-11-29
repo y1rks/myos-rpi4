@@ -1,73 +1,72 @@
-# MyOS — Raspberry Pi 4 bare-metal kernel (v0.8-dev)
+# MyOS
 
-v0.1–v0.5: PL011 UART, command shell, uptime, periodic timer IRQ through GIC-400, and a 64-page / 256 KiB reserved-memory allocator.
+Raspberry Pi 4 Model B（1 GB）向けの学習用ベアメタルOSです。CとAArch64アセンブリで実装し、Raspberry PiのファームウェアからmicroSDカード上のカーネルを直接起動します。
 
-v0.6 adds the EL1 stage-1 MMU, using an **identity map** for the **1 GiB Raspberry Pi 4 Model B**:
+現行のv0.8開発版は、HDMIにシェルを表示し、PiのUSB-A端子に接続したキーボードで操作できます。USB-UARTからも同じシェルを操作でき、起動ログやデバイスの診断に使えます。
 
-- `0x00000000–0x3FFFFFFF` → Normal memory, **1 GiB L1 block**.
-- `0xFE000000–0xFFFFFFFF` → Device-nGnRnE, **16 × 2 MiB L2 blocks**.
-- v0.8-dev additionally maps `0xFD400000–0xFD5FFFFF` as Device-nGnRnE for the PCIe host registers.
-- The xHCI bring-up build maps `0x600000000–0x6001FFFFF` as Device-nGnRnE for the VL805 register window.
-- All other VAs are unmapped.
-- Uses the 4 KiB translation granule and one table each at levels L1 and L2.
-- Enables **SCTLR_EL1.M only** (caches remain disabled during this learning stage).
-- Deliberately does not allocate the full RAM, use the firmware/GPU reservation, support larger RAM models, or implement per-process virtual memory.
+## ビルド
 
-The existing v0.5 `memory.c` still allocates from its own explicitly reserved 256 KiB pool; `meminfo` is about that pool only.
-
-v0.7 adds `fbtest`. It requests a 640 × 480, 32-bit framebuffer from the VideoCore firmware through the property mailbox. It validates the returned mode and mapped buffer range, then uses the firmware's pitch and pixel order to draw red, green, and blue bars. The command prints the returned width, height, pitch, and pixel order on UART. A mailbox timeout returns control to the shell.
-
-v0.8-dev adds a white `MYOS` label over the bars. Each character is a 5 × 7 bitmap drawn at 4× scale.
-Use `fbtext <text>` to draw your own label over the bars. It supports letters, digits, and spaces. Lowercase is displayed as uppercase, and other printable characters appear as `?`. Text wraps at the right edge one character at a time. Drawing stops when the next line would extend below the screen.
-
-The shell displays its prompt, typed characters, and output on HDMI as well as UART. It polls both USB-UART and a USB HID boot keyboard. The keyboard driver uses a US layout and supports a keyboard connected directly or through a single USB 2 high-speed hub, including the Pi 4's onboard hub. Connect the keyboard before boot. The HDMI console uses a 5 × 7 bitmap font at 2× scale, wraps long lines, and scrolls when it reaches the bottom. Lowercase letters appear as uppercase on HDMI. The graphics demos leave their image on screen. Run `clear` to restore the HDMI console after a demo.
-
-## Build
-
-On Apple Silicon with Homebrew `llvm` and `lld`:
+Apple Silicon MacでHomebrewのLLVMとLLDを使います。
 
 ```sh
+brew install llvm lld
 ./build.sh
-file kernel.elf
 ```
 
-## Boot (real hardware only)
+SDカードにコピーするファイルは `build/kernel8.img` です。シンボル付きの `build/kernel.elf` は逆アセンブルなどの調査に使えます。生成物はすべて `build/` に出力されます。
 
-- Start with the firmware and `config.txt` from the working v0.6 microSD, including `enable_gic=1`, `enable_uart=1`, `dtoverlay=disable-bt`, and `init_uart_clock=48000000`.
-- Power off the Raspberry Pi, mount the `MYOS` microSD on your Mac, back up the v0.6 `kernel8.img`, copy the new `kernel8.img`, and eject the card.
-- Connect the monitor to HDMI0 (the micro-HDMI port next to USB-C power) and select that input before powering on the Pi.
-- Connect a **3.3V** USB-UART cable to GPIO14 TX (physical pin 8), GPIO15 RX (physical pin 10), and ground (physical pin 6). Never connect the 5V power wire.
-- Open `screen /dev/cu.usbserial-0001 115200` (substitute your actual port) and power on the Raspberry Pi.
+## microSDカードからの起動
 
-Boot logs should show `[mmu] enabling identity map...` followed by `[mmu] identity mapping enabled`. If only the first prints, investigate TCR/MAIR/table descriptors and address mapping.
+1. FAT形式の起動パーティションに、Pi 4用の起動ファームウェア（`start4.elf`、`fixup4.dat`、`bcm2711-rpi-4-b.dtb`、`overlays/disable-bt.dtbo`）を用意します。動作確認済みのカードがあれば、そのファームウェアを使えます。
+2. Piの電源を切り、カードの起動パーティションのルートに `build/kernel8.img` を `kernel8.img` としてコピーします。`config.txt` には以下を設定し、カードを安全に取り出します。
+3. USBキーボードをPiにつなぎ、モニターをUSB-C電源端子に近い **HDMI0** につなぎます。モニターを先に点けて入力を選んでから、Piの電源を入れます。
+4. HDMIに `USB KEYBOARD: READY` と `MYOS>` が表示されたら、キーボードで `help` を入力してEnterを押します。
 
-Check for `USB keyboard: ready` and `MYOS>` on HDMI. Type `help` and `echo Hello` on the Pi's USB keyboard and verify the prompt, command, and result. Use Backspace while typing to check erasing. UART can also be used to enter commands and read the detailed USB initialization logs.
-
-Run `usbinfo` from UART to check the PCIe link and downstream bus. It brings up the link if needed and prints the USB host controller's PCI ID and class code if configuration space is reachable. This is a controller discovery step for future USB keyboard input.
-
-If no keyboard was detected at boot, run `usbstart` from UART with the keyboard attached. It prints a bitmap of connected root ports and retries keyboard discovery. After a transfer timeout, power-cycle before retrying.
-
-## Test
-
-```text
-myos> fbtest
-myos> fbtext Hello 123!
-myos> fbtext ABCDEFGHIJKLMNOPQRSTUVWXYZ123
-myos> mmuinfo
-myos> memtest
-myos> meminfo
-myos> uptime
-myos> ticks
+```ini
+arm_64bit=1
+kernel=kernel8.img
+enable_uart=1
+dtoverlay=disable-bt
+init_uart_clock=48000000
+enable_gic=1
 ```
 
-After `fbtest`, expect three vertical bars on HDMI in left-to-right red, green, blue order, with white `MYOS` text in the upper left. The example `fbtext` command replaces the label with `HELLO 123?`. UART should report `color bars drawn`. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
+ファームウェア段階の起動ログもUARTで取得する場合は `uart_2ndstage=1` を追加します。
 
-At 640 pixels wide, the long example displays `ABCDEFGHIJKLMNOPQRSTUVWXYZ` on the first line and `123` on the second.
+## シェルのコマンド
 
-Expect `MMU: enabled`, `Page allocator self-test: PASS`, unchanged 64-page pool counts, and an increasing `ticks` value.
+| コマンド | 動作 |
+| --- | --- |
+| `help`、`version` | コマンド一覧、ビルドのバージョンを表示 |
+| `echo <text>`、`clear` | 文字列を表示、画面を消去 |
+| `uptime`、`ticks` | 起動後の秒数、タイマー割り込みの回数を表示 |
+| `meminfo`、`memtest` | カーネル内ページプールの使用状況、自己テストの結果を表示 |
+| `mmuinfo` | MMUの有効状態と恒等マッピングの範囲を表示 |
+| `usbinfo` | PCIeのリンク状態とVL805の機器IDを表示 |
+| `usbstart` | xHCIの接続ポートを表示し、USBキーボードを再検索 |
 
-## Notes
+実機では、`echo Hello` の結果がHDMIに出ること、`memtest` が `PASS` を返すこと、数秒空けて実行した `ticks` の値が増えることを確認できます。
 
-- This is a carefully scoped **learning demo**, not a production memory subsystem or an isolation/security boundary. All execution remains EL1.
-- The MMU mapping deliberately includes low 1 GiB addresses, but it does **not** mean all 1 GiB is safe to allocate. GPU, firmware, device-tree and other reserved regions must still be respected.
-- If it hangs at MMU activation, the previous `v0.5` Git state can be rebuilt and used to restore the SD card.
+USBキーボードはUS配列で扱います。Piの内蔵USB 2.0ハブを含めて2段まで探索します。HIDのブートプロトコルと、一部のレポート記述子に対応しています。HDMIのビットマップフォントでは英小文字も大文字の字形で表示されます。
+
+## UARTでの診断
+
+3.3 VのUSB-UARTアダプターを使います。PiのGPIO14（物理ピン8、TX）をアダプターのRXへ、GPIO15（物理ピン10、RX）をTXへ接続し、GND（物理ピン6）を共有します。電源線は接続しません。
+
+```sh
+screen /dev/cu.usbserial-0001 115200
+```
+
+デバイス名はMac上の実際の値に置き換えます。画面が虹色のままなら、HDMI0を使い、モニターを起動前に点けてから試してください。UARTに `HDMI console:` のエラーが出た場合、シェルから `clear` でHDMI初期化を再試行できます。キーボード未検出時は、接続を確認してUARTから `usbstart` を実行します。
+
+## ソースの見どころ
+
+| ソース | 仕組み |
+| --- | --- |
+| [start.S](start.S)、[vectors.S](vectors.S)、[irq.c](irq.c) | ARMコアの起動、EL1への移行、例外ベクタ、GICとタイマー割り込み |
+| [mmu.c](mmu.c)、[memory.c](memory.c) | 4 KiB変換グラニュールによる恒等マッピング、カーネル内の256 KiBページプール |
+| [mailbox.c](mailbox.c)、[framebuffer.c](framebuffer.c) | VideoCoreへのフレームバッファ要求、文字描画、改行とスクロール |
+| [pcie.c](pcie.c)、[xhci.c](xhci.c)、[hid_keyboard.c](hid_keyboard.c) | VL805の初期化、USB機器の認識、HIDレポートのデコード |
+| [shell.c](shell.c)、[uart.c](uart.c) | USBとUARTの入力、コマンドの実行、HDMIとUARTへの出力 |
+
+MMUは低位1 GiBを通常メモリとして、周辺機器・PCIe・xHCIのレジスタ範囲をデバイスメモリとして恒等マッピングします。CPUキャッシュは無効です。`meminfo` に出る64ページはカーネルが確保した専用プールの容量です。

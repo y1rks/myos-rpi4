@@ -1,4 +1,5 @@
 #include "framebuffer.h"
+#include <stdint.h>
 #include "mailbox.h"
 #include "uart.h"
 
@@ -55,7 +56,11 @@ static const struct property_message request = {
 static volatile struct property_message message __attribute__((aligned(16)));
 static int response_pending;
 static uintptr_t framebuffer_base;
-static struct framebuffer_info framebuffer;
+static struct {
+    uint32_t width;
+    uint32_t height;
+    uint32_t pitch;
+} framebuffer;
 extern char __stack_top[];
 
 static void print_response(const char *name, uint32_t code) {
@@ -131,7 +136,9 @@ static const char *allocate_framebuffer(void) {
         return "invalid framebuffer address, pitch, or size";
     }
 
-    framebuffer = (struct framebuffer_info){width, height, pitch, rgb_order};
+    framebuffer.width = width;
+    framebuffer.height = height;
+    framebuffer.pitch = pitch;
     framebuffer_base = base;
     return 0;
 }
@@ -225,39 +232,15 @@ static const uint8_t *font_glyph(char ch) {
     return punctuation['?' - ' '];
 }
 
-static void draw_glyph(char ch, unsigned left, unsigned top, unsigned scale,
-                       int opaque) {
+static void draw_glyph(char ch, unsigned left, unsigned top) {
     const uint8_t *glyph = font_glyph(ch);
-    for (unsigned y = 0; y < GLYPH_HEIGHT * scale; y++) {
+    for (unsigned y = 0; y < GLYPH_HEIGHT * CONSOLE_SCALE; y++) {
         volatile uint32_t *row = pixel_row(top + y);
-        uint8_t bits = glyph[y / scale];
-        for (unsigned x = 0; x < GLYPH_WIDTH * scale; x++) {
-            if (bits & (1u << (GLYPH_WIDTH - 1 - x / scale))) {
-                row[left + x] = WHITE;
-            } else if (opaque) {
-                row[left + x] = BLACK;
-            }
+        uint8_t bits = glyph[y / CONSOLE_SCALE];
+        for (unsigned x = 0; x < GLYPH_WIDTH * CONSOLE_SCALE; x++) {
+            unsigned bit = GLYPH_WIDTH - 1 - x / CONSOLE_SCALE;
+            row[left + x] = (bits & (1u << bit)) ? WHITE : BLACK;
         }
-    }
-}
-
-static void draw_label(const char *text) {
-    enum { SCALE = 4, MARGIN = 16 };
-    if (framebuffer.width < MARGIN + GLYPH_WIDTH * SCALE) return;
-
-    unsigned top = MARGIN;
-    for (unsigned left = MARGIN; *text; left += CELL_WIDTH * SCALE, text++) {
-        if (left + GLYPH_WIDTH * SCALE > framebuffer.width) {
-            left = MARGIN;
-            top += CELL_HEIGHT * SCALE;
-        }
-        if (top + GLYPH_HEIGHT * SCALE > framebuffer.height) break;
-
-        /* Keep the original demo's letter, digit and space repertoire. */
-        char ch = *text;
-        if ((ch < 'A' || ch > 'Z') && (ch < 'a' || ch > 'z') &&
-            (ch < '0' || ch > '9') && ch != ' ') ch = '?';
-        draw_glyph(ch, left, top, SCALE, 0);
     }
 }
 
@@ -316,33 +299,8 @@ void framebuffer_console_putc(char ch) {
     } else if (ch >= ' ' && ch <= '~') {
         if (console_column == columns) console_newline();
         draw_glyph(ch, console_column * CONSOLE_CELL_WIDTH,
-                   console_row * CONSOLE_CELL_HEIGHT, CONSOLE_SCALE, 1);
+                   console_row * CONSOLE_CELL_HEIGHT);
         console_column++;
     }
     __asm__ volatile ("dsb sy" ::: "memory");
-}
-
-const char *framebuffer_test(const char *label, struct framebuffer_info *info) {
-    if (!framebuffer_base) {
-        const char *error = allocate_framebuffer();
-        if (error) return error;
-    }
-
-    console_active = 0;
-    /* On little-endian ARM, RGB puts red in the low byte. */
-    uint32_t red = framebuffer.rgb_order ? 0xff0000ffu : 0xffff0000u;
-    uint32_t blue = framebuffer.rgb_order ? 0xffff0000u : 0xff0000ffu;
-    uint32_t first_edge = framebuffer.width / 3;
-    uint32_t second_edge = framebuffer.width * 2 / 3;
-    for (uint32_t y = 0; y < framebuffer.height; y++) {
-        volatile uint32_t *row =
-            pixel_row(y);
-        for (uint32_t x = 0; x < framebuffer.width; x++) {
-            row[x] = x < first_edge ? red : (x < second_edge ? 0xff00ff00u : blue);
-        }
-    }
-    draw_label(label);
-    __asm__ volatile ("dsb sy" ::: "memory");
-    *info = framebuffer;
-    return 0;
 }
