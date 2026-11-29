@@ -16,6 +16,7 @@ The existing v0.5 `memory.c` still allocates from its own explicitly reserved 25
 v0.7 adds `fbtest`. It requests a 640 × 480, 32-bit framebuffer from the VideoCore firmware through the property mailbox. It validates the returned mode and mapped buffer range, then uses the firmware's pitch and pixel order to draw red, green, and blue bars. The command prints the returned width, height, pitch, and pixel order on UART. A mailbox timeout returns control to the shell.
 
 v0.8-dev adds a white `MYOS` label over the bars. Each character is a 5 × 7 bitmap drawn at 4× scale.
+Use `fbtext <text>` to draw your own label over the bars. It supports letters, digits, and spaces. Lowercase is displayed as uppercase, and other printable characters appear as `?`. Drawing stops before the next character would extend past the right edge.
 
 ## Build
 
@@ -40,6 +41,7 @@ Boot logs should show `[mmu] enabling identity map...` followed by `[mmu] identi
 
 ```text
 myos> fbtest
+myos> fbtext Hello 123!
 myos> mmuinfo
 myos> memtest
 myos> meminfo
@@ -47,7 +49,7 @@ myos> uptime
 myos> ticks
 ```
 
-Expect three vertical bars on HDMI in left-to-right red, green, blue order, with white `MYOS` text in the upper left. UART should report `color bars drawn`. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
+After `fbtest`, expect three vertical bars on HDMI in left-to-right red, green, blue order, with white `MYOS` text in the upper left. The example `fbtext` command replaces the label with `HELLO 123?`. UART should report `color bars drawn`. If the screen stays blank, record the full `fbtest` output, including the `Mailbox=`, `Tags:`, and `Framebuffer:` lines if present. If it reports a mailbox response timeout, reboot before trying the command again.
 
 Expect `MMU: enabled`, `Page allocator self-test: PASS`, unchanged 64-page pool counts, and an increasing `ticks` value.
 

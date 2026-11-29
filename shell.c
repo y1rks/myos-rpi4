@@ -48,6 +48,7 @@ static void execute_command(const char *line) {
         uart_puts("  memtest\r\n");
         uart_puts("  mmuinfo\r\n");
         uart_puts("  fbtest\r\n");
+        uart_puts("  fbtext <text>\r\n");
     } else if (str_equal(line, "version")) {
         uart_puts("MyOS " MYOS_VERSION "\r\n");
     } else if (str_equal(line, "clear")) {
@@ -67,9 +68,12 @@ static void execute_command(const char *line) {
         uart_puts("RAM block: 0x00000000-0x3FFFFFFF Normal\r\n");
         uart_puts("MMIO blocks: 0xFE000000-0xFFFFFFFF Device\r\n");
         uart_puts("Translation granule: 4 KiB\r\n");
-    } else if (str_equal(line, "fbtest")) {
+    } else if (str_equal(line, "fbtext") || str_equal(line, "fbtext ")) {
+        uart_puts("Usage: fbtext <text>\r\n");
+    } else if (str_equal(line, "fbtest") || str_prefix(line, "fbtext ")) {
+        const char *label = str_equal(line, "fbtest") ? "MYOS" : line + 7;
         struct framebuffer_info info;
-        const char *error = framebuffer_test(&info);
+        const char *error = framebuffer_test(label, &info);
         if (error) {
             uart_puts("Framebuffer: ");
             uart_puts(error);
